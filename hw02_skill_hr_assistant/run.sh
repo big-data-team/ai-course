@@ -281,6 +281,28 @@ def codex_filesystem(run_dir, runs_root, blocked):
     run_spellings = spellings_of(run_dir)
     for spelling in [run_dir] + run_spellings:
         access[spelling] = "write"
+    if sys.platform.startswith("linux"):
+        # Bubblewrap cannot mount a nested deny inside
+        # an already denied directory. Keep distinct
+        # aliases and deny rules below writable exceptions.
+        redundant = []
+        for path, rule in access.items():
+            if rule != "deny":
+                continue
+            if path != os.path.realpath(path):
+                continue
+            parents = [
+                parent for parent in access
+                if parent != path
+                and path.startswith(parent.rstrip("/") + "/")
+            ]
+            if parents:
+                nearest = max(parents, key=len)
+                if (access[nearest] == "deny"
+                        and nearest == os.path.realpath(nearest)):
+                    redundant.append(path)
+        for path in redundant:
+            del access[path]
     entries = [f"{toml_string(path)}={toml_string(rule)}" for path, rule in access.items()]
     table = ", ".join(entries)
     return f"{{{table}}}"
